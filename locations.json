@@ -1,0 +1,297 @@
+[
+ {
+  "id": "nansen",
+  "name": "Nansen Basin",
+  "sub": "north of Svalbard",
+  "points": [
+   {
+    "id": "nansen",
+    "name": "Nansen Basin",
+    "seasons": [
+     {
+      "id": "winter",
+      "label": "Winter",
+      "missing": "No winter: the Nansen Legacy cruises near this point were in May, August, September and November, and World Ocean Atlas winter fields here rest on sparse data (their warm surface layer is probably an artefact)."
+     },
+     {
+      "id": "spring",
+      "label": "Spring",
+      "month": "May"
+     },
+     {
+      "id": "summer",
+      "label": "Summer",
+      "month": "July"
+     },
+     {
+      "id": "autumn",
+      "label": "Autumn",
+      "month": "October"
+     }
+    ],
+    "periods": [
+     {
+      "id": "today",
+      "label": "Today"
+     }
+    ],
+    "runs": [
+     {
+      "season": "spring",
+      "period": "today",
+      "file": "nansen_today_spring.json"
+     },
+     {
+      "season": "summer",
+      "period": "today",
+      "file": "nansen_today_summer.json"
+     },
+     {
+      "season": "autumn",
+      "period": "today",
+      "file": "nansen_today_autumn.json"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "fram",
+  "name": "Fram Strait",
+  "sub": "west of Svalbard",
+  "points": [
+   {
+    "id": "fram",
+    "name": "Fram Strait",
+    "seasons": [
+     {
+      "id": "winter",
+      "label": "Winter",
+      "month": "January"
+     },
+     {
+      "id": "spring",
+      "label": "Spring",
+      "month": "April"
+     },
+     {
+      "id": "summer",
+      "label": "Summer",
+      "month": "July"
+     },
+     {
+      "id": "autumn",
+      "label": "Autumn",
+      "month": "October"
+     }
+    ],
+    "periods": [
+     {
+      "id": "today",
+      "label": "Today"
+     }
+    ],
+    "runs": [
+     {
+      "season": "winter",
+      "period": "today",
+      "file": "fram_today_winter.json"
+     },
+     {
+      "season": "spring",
+      "period": "today",
+      "file": "fram_today_spring.json"
+     },
+     {
+      "season": "summer",
+      "period": "today",
+      "file": "fram_today_summer.json"
+     },
+     {
+      "season": "autumn",
+      "period": "today",
+      "file": "fram_today_autumn.json"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "lofoten",
+  "name": "Lofoten Basin",
+  "sub": "Norwegian Sea",
+  "points": [
+   {
+    "id": "lofoten",
+    "name": "Lofoten Basin",
+    "seasons": [
+     {
+      "id": "winter",
+      "label": "Winter",
+      "month": "January"
+     },
+     {
+      "id": "spring",
+      "label": "Spring",
+      "month": "April"
+     },
+     {
+      "id": "summer",
+      "label": "Summer",
+      "month": "July"
+     },
+     {
+      "id": "autumn",
+      "label": "Autumn",
+      "month": "October"
+     }
+    ],
+    "periods": [
+     {
+      "id": "today",
+      "label": "Today"
+     }
+    ],
+    "runs": [
+     {
+      "season": "winter",
+      "period": "today",
+      "file": "lofoten_today_winter.json"
+     },
+     {
+      "season": "spring",
+      "period": "today",
+      "file": "lofoten_today_spring.json"
+     },
+     {
+      "season": "summer",
+      "period": "today",
+      "file": "lofoten_today_summer.json"
+     },
+     {
+      "season": "autumn",
+      "period": "today",
+      "file": "lofoten_today_autumn.json"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "beaufort",
+  "name": "Beaufort Slope",
+  "sub": "north of Alaska",
+  "points": [
+   {
+    "id": "beaufort",
+    "name": "Beaufort study point",
+    "seasons": [
+     {
+      "id": "winter",
+      "label": "Winter",
+      "missing": "No winter: within 50 km of the point there are 27 casts from December to March (16 of them from one drifting buoy in January 2001, one deeper than 300 m) and none since 2015."
+     },
+     {
+      "id": "spring",
+      "label": "Spring",
+      "month": "April"
+     },
+     {
+      "id": "summer",
+      "label": "Summer",
+      "month": "July"
+     },
+     {
+      "id": "autumn",
+      "label": "Autumn",
+      "month": "October"
+     }
+    ],
+    "periods": [
+     {
+      "id": "1991-2020",
+      "label": "1991\u20132020"
+     }
+    ],
+    "runs": [
+     {
+      "season": "spring",
+      "period": "1991-2020",
+      "file": "beaufort_1991-2020_spring.json"
+     },
+     {
+      "season": "summer",
+      "period": "1991-2020",
+      "file": "beaufort_1991-2020_summer.json"
+     },
+     {
+      "season": "autumn",
+      "period": "1991-2020",
+      "file": "beaufort_1991-2020_autumn.json"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sandiego",
+  "name": "Off San Diego",
+  "sub": "Pacific, SOFAR channel",
+  "points": [
+   {
+    "id": "sandiego",
+    "name": "Off San Diego",
+    "seasons": [
+     {
+      "id": "winter",
+      "label": "Winter",
+      "month": "January"
+     },
+     {
+      "id": "spring",
+      "label": "Spring",
+      "month": "April"
+     },
+     {
+      "id": "summer",
+      "label": "Summer",
+      "month": "July"
+     },
+     {
+      "id": "autumn",
+      "label": "Autumn",
+      "month": "October"
+     }
+    ],
+    "periods": [
+     {
+      "id": "today",
+      "label": "Today"
+     }
+    ],
+    "runs": [
+     {
+      "season": "winter",
+      "period": "today",
+      "file": "sandiego_today_winter.json"
+     },
+     {
+      "season": "spring",
+      "period": "today",
+      "file": "sandiego_today_spring.json"
+     },
+     {
+      "season": "summer",
+      "period": "today",
+      "file": "sandiego_today_summer.json"
+     },
+     {
+      "season": "autumn",
+      "period": "today",
+      "file": "sandiego_today_autumn.json"
+     }
+    ]
+   }
+  ]
+ }
+]

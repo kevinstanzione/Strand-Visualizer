@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Strand Visualizer</title>
+<meta name="claude:search" content="Strand Visualizer: an animated viewer of a simulated high-latitude ocean and a moored string of CTD sensors, at points in the Nansen Basin, Fram Strait, the Lofoten Basin (Norwegian Sea) and on the Beaufort Sea slope. A person picks a location and season, plays 20 days of temperature or sound speed against depth, and compares the sound-speed profile rebuilt from the sensors with the simulated one, with the duct axis and the depth band where sound is trapped marked for both. Dark instrument-display look with a mooring drawing, a depth-by-time colour map and a profile panel.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: an under-ice instrument display. Strand cross-section, the ocean's depth-by-time
+   record and the rebuilt profile share one depth axis. One dark look in every theme. */
+:root {
+  color-scheme: dark;
+  --abyss: #050b16;        /* page */
+  --panel: #0b1626;        /* panels */
+  --rule: #1c2c44;         /* hairlines, grid */
+  --ink: #dfe8f3;          /* main text */
+  --ink-dim: #8ea0b8;      /* secondary text */
+  --ice: #e9f3fb;          /* sea ice, true profile */
+  --signal: #ffd166;       /* nodes, playhead, rebuilt profile: the one accent */
+  --ref: #7ee0c3;          /* reference CTD */
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --font-data: "JetBrains Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { background: var(--abyss); color: var(--ink); }
+body {
+  margin: 0; overflow-x: clip;
+  font: 16px/1.5 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 18px 28px;
+}
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 12px; }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 20px; }
+h1 { font: 700 clamp(28px, 4.4vw, 44px)/1.05 var(--font-display); letter-spacing: 0.01em; margin: 0; text-wrap: balance; }
+h1 span { color: var(--ink-dim); font-weight: 500; }
+.badge { font: 500 13px var(--font-data); color: var(--abyss); background: var(--signal); padding: 3px 8px; border-radius: 3px; }
+.site { font: 400 13px var(--font-data); color: var(--ink-dim); }
+.places { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+
+.stage { display: grid; grid-template-columns: minmax(110px, 0.3fr) minmax(0, 1fr) minmax(150px, 0.42fr); gap: 10px; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; position: relative; min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 8px 12px 0; }
+.panel-head h2 { font: 600 14px var(--font-display); letter-spacing: 0.04em; color: var(--ink-dim); margin: 0; }
+.panel-head .note { font: 400 13px var(--font-data); color: var(--ink-dim); }
+canvas { display: block; width: 100%; }
+#strand, #ocean, #profile { height: clamp(360px, 60vh, 600px); }
+.readout { position: absolute; pointer-events: none; font: 400 13px var(--font-data); background: rgba(5, 11, 22, 0.9);
+  color: var(--ink); border: 1px solid var(--rule); padding: 4px 7px; border-radius: 3px; white-space: nowrap; }
+.figs { display: grid; grid-template-columns: auto auto; gap: 2px 10px; padding: 0 12px 10px; font: 400 13px var(--font-data); color: var(--ink-dim); }
+.figs b { font-weight: 500; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.figs b.y { color: var(--signal); }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; }
+.clock { font: 500 20px var(--font-data); min-width: 11ch; font-variant-numeric: tabular-nums; }
+.clock small { display: block; font: 400 13px var(--font-data); color: var(--ink-dim); }
+#scrub { flex: 1 1 260px; accent-color: var(--signal); min-height: 44px; }
+button { font: 600 14px var(--font-body); color: var(--ink); background: transparent; border: 1px solid var(--rule);
+  border-radius: 4px; padding: 6px 12px; min-height: 44px; cursor: pointer; }
+button:hover { border-color: var(--ink-dim); }
+button:disabled { opacity: 0.4; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+button.primary { background: var(--signal); color: var(--abyss); border-color: var(--signal); min-width: 74px; }
+[hidden] { display: none !important; }
+.seg { display: inline-flex; flex-wrap: wrap; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 4px 4px 0; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--abyss); border-color: var(--ink); }
+.seg button small { display: block; font-size: 10px; font-weight: 400; opacity: 0.75; line-height: 1.2; }
+.group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.group > label, .group > .lab { font: 600 14px var(--font-display); letter-spacing: 0.04em; color: var(--ink-dim); }
+
+.lower { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; }
+.lower .legend { grid-column: 2; }
+.legend { padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+.legend h4 { font: 600 14px var(--font-display); letter-spacing: 0.04em; color: var(--ink-dim); margin: 0; }
+#bar { height: 14px; border-radius: 2px; }
+.ticks { display: flex; justify-content: space-between; font: 400 13px var(--font-data); color: var(--ink-dim); }
+.key { display: grid; gap: 6px; font-size: 14px; color: var(--ink-dim); }
+.key span { display: inline-flex; align-items: center; gap: 8px; }
+.dot { width: 11px; height: 11px; border-radius: 50%; background: var(--signal); flex: none; }
+.sq { width: 11px; height: 11px; background: var(--ref); flex: none; }
+.line { width: 18px; height: 0; border-top: 2px dashed var(--ice); flex: none; opacity: 0.75; }
+.solid { width: 18px; height: 0; border-top: 2px solid var(--ice); flex: none; }
+.solid.y { border-color: var(--signal); }
+.dash { width: 18px; height: 0; border-top: 2px dashed var(--signal); flex: none; box-shadow: 0 -4px 0 -1px rgba(233,243,251,0.8); }
+.trap { width: 18px; height: 14px; flex: none; background: rgba(233,243,251,0.14); border-right: 2px solid var(--signal); }
+.band { width: 18px; height: 11px; flex: none; background: repeating-linear-gradient(135deg, rgba(233,243,251,0.35) 0 3px, transparent 3px 6px); }
+.fine { font: 400 13px/1.5 var(--font-body); color: var(--ink-dim); margin: 0; }
+.loading { padding: 40px; text-align: center; color: var(--ink-dim); font-family: var(--font-data); }
+
+@media (max-width: 900px) {
+  .stage { grid-template-columns: minmax(96px, 0.34fr) minmax(0, 1fr); }
+  .stage .prof { grid-column: 1 / -1; }
+  #profile { height: 340px; }
+}
+@media (max-width: 760px) {
+  .lower { grid-template-columns: minmax(0, 1fr); }
+  .lower .legend { grid-column: 1; }
+  #strand, #ocean { height: 420px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">Strand Visualizer <span id="when"></span></h1>
+    <div class="group"><span class="badge">SIMULATED OCEAN</span><span class="site" id="site"></span></div>
+  </header>
+
+  <div class="places" role="group" aria-label="Location and season">
+    <div class="group"><span class="lab" id="locLab">Location</span><div class="seg" id="loc" aria-labelledby="locLab"></div></div>
+    <div class="group" id="ptGroup"><span class="lab" id="ptLab">Point</span><div class="seg" id="pt" aria-labelledby="ptLab"></div></div>
+    <div class="group"><span class="lab" id="seaLab">Season</span><div class="seg" id="sea" aria-labelledby="seaLab"></div></div>
+  </div>
+  <p class="fine" id="missing" hidden></p>
+
+  <div class="stage">
+    <section class="panel" aria-label="The CTD strand">
+      <div class="panel-head"><h2>The strand</h2><span class="note">lean ×10</span></div>
+      <canvas id="strand" aria-label="Side view of the mooring line and its sensors"></canvas>
+    </section>
+    <section class="panel" aria-label="The ocean over time">
+      <div class="panel-head"><h2 id="oceanTitle">Temperature over time</h2><span class="note">depth × days</span></div>
+      <canvas id="ocean" aria-label="Depth by time map of the simulated ocean"></canvas>
+      <div class="readout" id="readout" hidden></div>
+    </section>
+    <section class="panel prof" aria-label="Rebuilt sound-speed profile">
+      <div class="panel-head"><h2>Profile now</h2><span class="note">sound speed</span></div>
+      <canvas id="profile" aria-label="Simulated and rebuilt sound-speed profiles at the playhead"></canvas>
+      <div class="figs" id="figs"></div>
+    </section>
+  </div>
+
+  <div class="controls" role="group" aria-label="Playback">
+    <button class="primary" id="play" type="button">Pause</button>
+    <div class="clock" id="clock">Day 0<small>00:00</small></div>
+    <input id="scrub" type="range" min="0" max="2879" step="1" value="0" aria-label="Time">
+    <div class="group"><span class="lab">Speed</span>
+      <div class="seg" id="speed">
+        <button type="button" data-v="0.5" aria-pressed="false">½×</button>
+        <button type="button" data-v="1" aria-pressed="true">1×</button>
+        <button type="button" data-v="3" aria-pressed="false">3×</button>
+      </div></div>
+    <div class="group"><span class="lab">Show</span>
+      <div class="seg" id="field">
+        <button type="button" data-v="T" aria-pressed="true">Temperature</button>
+        <button type="button" data-v="c" aria-pressed="false">Sound speed</button>
+      </div></div>
+    <div class="group"><span class="lab">Depth</span>
+      <div class="seg" id="view">
+        <button type="button" data-v="upper" aria-pressed="false">0–250 m</button>
+        <button type="button" data-v="full" aria-pressed="true">0–1,000 m</button>
+        <button type="button" data-v="deep" aria-pressed="false" id="deepBtn">To the seafloor</button>
+      </div></div>
+  </div>
+
+  <div class="lower">
+    <section class="panel legend">
+      <h4 id="barTitle">Temperature, °C</h4>
+      <canvas id="bar" aria-hidden="true"></canvas>
+      <div class="ticks" id="barTicks"></div>
+      <div class="key">
+        <span><i class="dot"></i><span id="keyNodes">Star-Oddi CTD node (10 on the strand)</span></span>
+        <span><i class="sq"></i>Reference CTD (RBR)</span>
+        <span><i class="line"></i><span id="keyLine">Lines of equal temperature</span></span>
+        <span><i class="solid"></i>Simulated sound-speed profile</span>
+        <span><i class="solid y"></i>Profile rebuilt from the strand's readings</span>
+        <span><i class="dash"></i>Duct axis (slowest sound): simulated white, read by the strand yellow</span>
+        <span><i class="trap"></i>Depths where sound is trapped: simulated shaded, read by the strand as a yellow bracket (arrow: top above the top node)</span>
+        <span id="keyKeel"><i class="band"></i><span id="keelTxt"></span></span>
+      </div>
+      <p class="fine" id="fine"></p>
+    </section>
+  </div>
+</div>
+
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const COLORS = {
+    T: [[0, "#0b1a3a"], [0.22, "#1d4f8f"], [0.42, "#1aa0a6"], [0.6, "#8fd16b"], [0.8, "#f3c94a"], [1, "#f2653a"]],
+    c: [[0, "#120a2e"], [0.25, "#36207a"], [0.5, "#7b3fa6"], [0.72, "#c86c9a"], [0.88, "#f2ab8a"], [1, "#fbe9c8"]],
+  };
+  const fmt = (n) => Math.round(n).toLocaleString("en-US");
+
+  const state = { field: "T", view: "full", t: 0, playing: !reduceMotion, speed: 1, hi: null, loc: null, pt: null, sea: null, per: null };
+  let LOCS = [], D = null, NT = 0, NZ = 0, depths = null, fieldData = {}, ocBuf = {}, ductAxis = null, isoLines = null;
+  let RB = null, cView = {};
+  const cache = new Map();
+
+  function lerpColor(stops, x) {
+    for (let i = 1; i < stops.length; i++) {
+      if (x <= stops[i][0]) {
+        const [x0, c0] = stops[i - 1], [x1, c1] = stops[i];
+        const f = (x - x0) / (x1 - x0 || 1);
+        const a = parseInt(c0.slice(1), 16), b = parseInt(c1.slice(1), 16);
+        const ch = (s) => Math.round(((a >> s) & 255) * (1 - f) + ((b >> s) & 255) * f);
+        return [ch(16), ch(8), ch(0)];
+      }
+    }
+    const h = parseInt(stops.at(-1)[1].slice(1), 16);
+    return [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+  }
+  const LUT = {};
+  for (const k of ["T", "c"]) LUT[k] = Array.from({ length: 256 }, (_, i) => lerpColor(COLORS[k], i / 255));
+
+  function decode(b64) {
+    const s = atob(b64), out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  const range = (f) => (f === "T" ? D.T_range : D.c_range);
+  const value = (f, q) => range(f)[0] + (q / 255) * (range(f)[1] - range(f)[0]);
+  const views = () => ({ upper: [0, 250], full: [0, D.full_m || 1000], deep: [0, Math.ceil(D.water_depth_m / 100) * 100] });
+
+  function depthIndex(z) {
+    let lo = 0, hi = NZ - 1;
+    if (z <= depths[0]) return 0;
+    if (z >= depths[hi]) return hi;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (depths[m] <= z) lo = m; else hi = m; }
+    return z - depths[lo] < depths[hi] - z ? lo : hi;
+  }
+  // sound speed at depth z (linear between grid levels), time step t
+  function cAt(t, z) {
+    let lo = 0, hi = NZ - 1;
+    if (z >= depths[hi]) return value("c", fieldData.c[t * NZ + hi]);
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (depths[m] <= z) lo = m; else hi = m; }
+    const f = (z - depths[lo]) / (depths[hi] - depths[lo]);
+    return value("c", fieldData.c[t * NZ + lo] * (1 - f) + fieldData.c[t * NZ + hi] * f);
+  }
+
+  function precompute() {
+    ductAxis = Float32Array.from(D.duct_true.axis);
+    const T = fieldData.T, i0 = depthIndex(20);
+    isoLines = D.isotherms.map((lev) => {
+      const q = ((lev - D.T_range[0]) / (D.T_range[1] - D.T_range[0])) * 255;
+      const arr = new Float32Array(NT).fill(NaN);
+      for (let t = 0; t < NT; t++) {
+        for (let i = i0; i < NZ - 1; i++) {
+          const a = T[t * NZ + i], b = T[t * NZ + i + 1];
+          if ((a - q) * (b - q) <= 0 && a !== b) { arr[t] = depths[i] + ((q - a) / (b - a)) * (depths[i + 1] - depths[i]); break; }
+        }
+      }
+      return arr;
+    });
+    RB = { z: D.rebuilt.depth_m, err: decode(D.rebuilt.err), lo: D.rebuilt.err_range[0], hi: D.rebuilt.err_range[1] };
+    cView = {};
+  }
+
+  // ---------- canvases ----------
+  const strand = $("strand"), ocean = $("ocean"), prof = $("profile"), bar = $("bar");
+  const sctx = strand.getContext("2d"), octx = ocean.getContext("2d"), pctx = prof.getContext("2d"), bctx = bar.getContext("2d");
+  const PAD = { l: 52, r: 10, t: 10, b: 26 };
+
+  function fit(cv) {
+    const r = cv.getBoundingClientRect(), k = dpr();
+    const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; return true; }
+    return false;
+  }
+  const dpr = () => Math.min(devicePixelRatio || 1, 2);
+
+  function oceanImage() {
+    const key = D.location + D.period + state.field + state.view + ocean.height;
+    if (ocBuf.key === key) return ocBuf.canvas;
+    const H = Math.max(1, ocean.height - Math.round((PAD.t + PAD.b) * dpr()));
+    const [top, bot] = views()[state.view], data = fieldData[state.field], lut = LUT[state.field];
+    const cv = ocBuf.canvas || document.createElement("canvas");
+    cv.width = NT; cv.height = H;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(NT, H), px = img.data;
+    for (let y = 0; y < H; y++) {
+      const z = top + ((y + 0.5) / H) * (bot - top), zi = depthIndex(z);
+      const below = z > D.water_depth_m, unmodelled = z > D.model_bottom_m + 1;
+      for (let t = 0; t < NT; t++) {
+        const o = (y * NT + t) * 4;
+        const col = below ? [58, 47, 40] : unmodelled ? [16, 26, 42] : lut[data[t * NZ + zi]];
+        px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    ocBuf = { key, canvas: cv };
+    return cv;
+  }
+
+  function yOf(z, h) { const [top, bot] = views()[state.view], k = dpr(); return PAD.t * k + ((z - top) / (bot - top)) * (h - (PAD.t + PAD.b) * k); }
+
+  function depthAxis(ctx, w, h, xRight) {
+    const [top, bot] = views()[state.view], k = dpr(), span = bot - top;
+    const step = span > 2000 ? 500 : span > 500 ? 200 : 50;
+    ctx.font = `${11 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#8ea0b8"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (let z = top; z <= bot; z += step) {
+      const y = yOf(z, h);
+      ctx.fillText(fmt(z), xRight - 6 * k, y);
+      ctx.strokeStyle = "rgba(142,160,184,0.18)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(xRight, y); ctx.lineTo(w - PAD.r * k, y); ctx.stroke();
+    }
+    ctx.save(); ctx.translate(11 * k, h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center";
+    ctx.fillText("depth, m", 0, 0); ctx.restore();
+  }
+
+  function highlight(ctx, w, h, name) {
+    if (state.hi !== name && !(state.hi === "both" && name !== "profile")) return;
+    const k = dpr(), t = performance.now() / 600;
+    ctx.save(); ctx.strokeStyle = `rgba(255,209,102,${0.45 + 0.35 * Math.sin(t)})`; ctx.lineWidth = 2 * k;
+    ctx.strokeRect(3 * k, 3 * k, w - 6 * k, h - 6 * k); ctx.restore();
+  }
+
+  function drawOcean() {
+    const w = ocean.width, h = ocean.height, k = dpr(), ctx = octx;
+    ctx.clearRect(0, 0, w, h);
+    const x0 = PAD.l * k, x1 = w - PAD.r * k, y0 = PAD.t * k, y1 = h - PAD.b * k, iw = x1 - x0;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(oceanImage(), x0, y0, iw, y1 - y0);
+    const xt = (t) => x0 + (t / (NT - 1)) * iw, tNow = Math.floor(state.t);
+
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, iw, y1 - y0); ctx.clip();
+    ctx.setLineDash([5 * k, 4 * k]); ctx.lineWidth = 1.3 * k; ctx.strokeStyle = "rgba(233,243,251,0.75)";
+    if (state.field === "c") {
+      // the axis can jump between two near-equal minima, so it is drawn as dots, not a line
+      ctx.fillStyle = "rgba(233,243,251,0.8)";
+      for (let t = 0; t < NT; t += 4) if (D.duct_true.contrast[t] >= D.duct_min) ctx.fillRect(xt(t) - 0.8 * k, yOf(ductAxis[t], h) - 0.8 * k, 1.6 * k, 1.6 * k);
+    }
+    const lines = state.field === "T" ? isoLines : [], jump = 15;
+    for (const arr of lines) {
+      ctx.beginPath(); let pen = false, zPrev = NaN;
+      for (let t = 0; t < NT; t += 2) {
+        const z = arr[t];
+        if (Number.isNaN(z)) { pen = false; continue; }
+        const x = xt(t), y = yOf(z, h);
+        // a crossing that jumps to another depth starts a new line instead of a vertical stroke
+        if (pen && Math.abs(z - zPrev) < jump) ctx.lineTo(x, y); else { ctx.moveTo(x, y); pen = true; }
+        zPrev = z;
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    if (state.view === "deep" && D.model_bottom_m < D.water_depth_m - 1) {
+      ctx.font = `${11 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#8ea0b8"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+      ctx.fillText(`below ${fmt(D.model_bottom_m)} m: deepest profile held`, x0 + 8 * k, yOf(D.model_bottom_m, h) + 6 * k);
+    }
+
+    // the future is dimmed: the strand has only recorded up to "now"
+    ctx.fillStyle = "rgba(5,11,22,0.58)"; ctx.fillRect(xt(state.t), y0, x1 - xt(state.t), y1 - y0);
+
+    for (const n of D.nodes) {
+      const ref = n.kind === "reference";
+      ctx.strokeStyle = ref ? "rgba(126,224,195,0.85)" : "rgba(255,209,102,0.85)"; ctx.lineWidth = 1.6 * k;
+      ctx.beginPath();
+      for (let t = 0; t <= tNow; t += 3) { const x = xt(t), y = yOf(n.depth_m[t], h); t ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      ctx.stroke();
+      ctx.fillStyle = ref ? "#7ee0c3" : "#ffd166";
+      ctx.beginPath(); ctx.arc(xt(tNow), yOf(n.depth_m[tNow], h), 3.2 * k, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 1.5 * k;
+    ctx.beginPath(); ctx.moveTo(xt(state.t), y0); ctx.lineTo(xt(state.t), y1); ctx.stroke();
+    ctx.font = `${11 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#8ea0b8"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const perDay = (24 * 60) / D.step_min, every = iw / k < 300 ? 10 : iw / k < 560 ? 5 : 2;
+    for (let d = 0; d <= D.days; d += every) ctx.fillText(`day ${d}`, Math.min(x1 - 18 * k, Math.max(x0 + 18 * k, xt(d * perDay))), y1 + 7 * k);
+    depthAxis(ctx, w, h, x0);
+    highlight(ctx, w, h, "ocean");
+  }
+
+  function drawStrand() {
+    const w = strand.width, h = strand.height, k = dpr(), ctx = sctx, tNow = Math.floor(state.t);
+    ctx.clearRect(0, 0, w, h);
+    const x0 = PAD.l * k, x1 = w - PAD.r * k, y0 = PAD.t * k, y1 = h - PAD.b * k;
+    const img = oceanImage(), col = Math.round((tNow / (NT - 1)) * (img.width - 1));
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, col, 0, 1, img.height, x0, y0, x1 - x0, y1 - y0);
+    ctx.fillStyle = "rgba(5,11,22,0.18)"; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+
+    // ice-keel band: keels recorded near the point reach this deep
+    if (D.keel_m) {
+      const yk = yOf(D.keel_m, h);
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, yk - y0); ctx.clip();
+      ctx.strokeStyle = "rgba(233,243,251,0.3)"; ctx.lineWidth = 1 * k;
+      for (let x = x0 - (yk - y0); x < x1; x += 6 * k) { ctx.beginPath(); ctx.moveTo(x, yk); ctx.lineTo(x + (yk - y0), y0); ctx.stroke(); }
+      ctx.restore();
+      ctx.strokeStyle = "rgba(233,243,251,0.6)"; ctx.setLineDash([3 * k, 3 * k]);
+      ctx.beginPath(); ctx.moveTo(x0, yk); ctx.lineTo(x1, yk); ctx.stroke(); ctx.setLineDash([]);
+      if (yk - y0 > 14 * k) { ctx.font = `${10 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#e9f3fb"; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+        ctx.fillText(`keels to ${D.keel_m} m`, x1 - 4 * k, yk - 2 * k); }
+    }
+    // sea ice: pack, broken floes at the edge, or open water
+    if (D.ice !== "none") {
+      ctx.fillStyle = "#e9f3fb";
+      if (D.ice === "pack") {
+        ctx.beginPath(); ctx.moveTo(x0, y0);
+        for (let x = x0; x <= x1; x += 6 * k) ctx.lineTo(x, y0 + (5 + 4 * Math.sin(x * 0.07 / k) + 3 * Math.sin(x * 0.19 / k)) * k);
+        ctx.lineTo(x1, y0); ctx.fill();
+      } else {
+        const fw = (x1 - x0) / 5;
+        for (let i = 0; i < 5; i += 2) ctx.fillRect(x0 + i * fw + 2 * k, y0, fw * 0.8, (4 + 2 * (i % 3)) * k);
+      }
+    } else {
+      ctx.strokeStyle = "rgba(233,243,251,0.7)"; ctx.lineWidth = 1.2 * k; ctx.beginPath();
+      for (let x = x0; x <= x1; x += 4 * k) ctx.lineTo(x, y0 + (2 + 1.5 * Math.sin(x * 0.12 / k)) * k);
+      ctx.stroke();
+    }
+    const yFloor = yOf(D.water_depth_m, h);
+    if (yFloor <= y1 + 1) { ctx.fillStyle = "#3a2f28"; ctx.fillRect(x0, yFloor, x1 - x0, y1 - yFloor + 2); }
+
+    // the line leans with the current; exaggerated so a fraction of a degree shows
+    const tilt = (D.tilt_deg[tNow] * Math.PI) / 180, maxTilt = (Math.max(...D.tilt_deg) * Math.PI) / 180;
+    const ax = x0 + (x1 - x0) * 0.32, lean = (x1 - x0) * 0.5;
+    const xOf = (z) => ax + (Math.sin(tilt) / Math.sin(maxTilt)) * lean * ((D.anchor_m - z) / D.anchor_m) * 0.9;
+    const yAnchor = Math.min(yOf(D.anchor_m, h), y1 + 4 * k);
+    ctx.strokeStyle = "rgba(233,243,251,0.85)"; ctx.lineWidth = 1.6 * k;
+    ctx.beginPath(); ctx.moveTo(xOf(D.anchor_m), yOf(D.anchor_m, h)); ctx.lineTo(xOf(D.float_m), yOf(D.float_m, h)); ctx.stroke();
+    ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.ellipse(xOf(D.float_m), yOf(D.float_m, h) - 5 * k, 9 * k, 6 * k, 0, 0, 7); ctx.fill();
+    if (yOf(D.anchor_m, h) <= y1) { ctx.fillStyle = "#9aa7b6"; ctx.fillRect(xOf(D.anchor_m) - 8 * k, yOf(D.anchor_m, h) - 7 * k, 16 * k, 7 * k); }
+    else { ctx.font = `${10 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#dfe8f3"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+      ctx.fillText(`↓ ${fmt(D.water_depth_m)} m`, x0 + 4 * k, y1 - 3 * k); }
+
+    // nodes: a ring grows from each node as it takes a sample
+    // (playback runs ~48 steps a second, too fast to show each sample, so the ring's period
+    // is scaled to the node's sampling interval: a node sampling 15x less often pulses 15x slower)
+    const now = performance.now(), fastest = Math.min(...D.nodes.map((n) => n.every_min));
+    for (const n of D.nodes) {
+      const z = n.depth_m[tNow], y = yOf(z, h), x = xOf(z);
+      if (y < y0 - 4 || y > y1 + 4) continue;
+      const ref = n.kind === "reference", rgb = ref ? "126,224,195" : "255,209,102";
+      const phase = (now / (600 * n.every_min / fastest)) % 1;
+      if (state.playing) {
+        ctx.strokeStyle = `rgba(${rgb},${1 - phase})`; ctx.lineWidth = 1.5 * k;
+        ctx.beginPath(); ctx.arc(x, y, (5 + 9 * phase) * k, 0, 7); ctx.stroke();
+      }
+      ctx.fillStyle = ref ? "#7ee0c3" : "#ffd166";
+      if (ref) ctx.fillRect(x - 5 * k, y - 5 * k, 10 * k, 10 * k); else { ctx.beginPath(); ctx.arc(x, y, 5 * k, 0, 7); ctx.fill(); }
+      ctx.font = `${10 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#dfe8f3"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      const v = state.field === "T" ? `${n.T[tNow].toFixed(2)}°` : `${n.c[tNow].toFixed(1)}`;
+      if (x1 - x > 64 * k) ctx.fillText(v, x + 9 * k, y);
+    }
+    depthAxis(ctx, w, h, x0);
+    highlight(ctx, w, h, "strand");
+  }
+
+  // x range of the profile panel: the sound speed seen in this view over the 20 days
+  function cRange() {
+    const key = state.view;
+    if (cView[key]) return cView[key];
+    const [top, bot] = views()[key], i0 = depthIndex(top), i1 = depthIndex(Math.min(bot, D.model_bottom_m));
+    let lo = 255, hi = 0;
+    const c = fieldData.c;
+    for (let t = 0; t < NT; t += 3) for (let i = i0; i <= i1; i++) { const q = c[t * NZ + i]; if (q < lo) lo = q; if (q > hi) hi = q; }
+    const a = value("c", lo), b = value("c", hi), pad = Math.max(0.5, (b - a) * 0.06);
+    return (cView[key] = [Math.floor(a - pad), Math.ceil(b + pad)]);
+  }
+
+  function drawProfile() {
+    const w = prof.width, h = prof.height, k = dpr(), ctx = pctx, tNow = Math.floor(state.t);
+    ctx.clearRect(0, 0, w, h);
+    const x0 = PAD.l * k, x1 = w - PAD.r * k, y0 = PAD.t * k, y1 = h - PAD.b * k;
+    const [top, bot] = views()[state.view], [lo, hi] = cRange();
+    const xc = (c) => x0 + ((c - lo) / (hi - lo)) * (x1 - x0);
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+    // above the top node the strand has no reading
+    const zTop = RB.z[0];
+    if (zTop > top) { ctx.fillStyle = "rgba(142,160,184,0.08)"; ctx.fillRect(x0, y0, x1 - x0, yOf(zTop, h) - y0); }
+    // where sound is trapped: simulated band shaded, the strand's as a bracket at the right edge
+    const tr = D.duct_true, rd = D.duct_read, yc = (z) => Math.max(y0, Math.min(y1, yOf(z, h)));
+    const bandOn = (x) => x.top && x.top[tNow] !== null && x.contrast[tNow] >= D.duct_min;
+    if (bandOn(tr)) {
+      const yt = yc(tr.top[tNow]), yb = tr.bottom[tNow] === null ? y1 : yc(tr.bottom[tNow]);
+      ctx.fillStyle = "rgba(233,243,251,0.09)"; ctx.fillRect(x0, yt, x1 - x0, yb - yt);
+    }
+    if (bandOn(rd)) {
+      const open = rd.top[tNow] <= RB.z[0] + 5, xb = x1 - 6 * k;
+      const yt = yc(rd.top[tNow]), yb = rd.bottom[tNow] === null ? y1 : yc(rd.bottom[tNow]);
+      ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2 * k; ctx.beginPath();
+      if (open) { ctx.moveTo(xb, yt - 10 * k); ctx.lineTo(xb, yb); }          // open top: may reach higher, unseen
+      else { ctx.moveTo(xb - 6 * k, yt); ctx.lineTo(xb, yt); ctx.lineTo(xb, yb); }
+      if (rd.bottom[tNow] !== null && yb < y1) { ctx.lineTo(xb - 6 * k, yb); }
+      ctx.stroke();
+      if (open) { ctx.beginPath(); ctx.moveTo(xb - 4 * k, yt - 5 * k); ctx.lineTo(xb, yt - 11 * k); ctx.lineTo(xb + 4 * k, yt - 5 * k); ctx.stroke(); }
+    }
+    // duct axis: simulated (white) and as the strand reads it (yellow)
+    ctx.setLineDash([5 * k, 4 * k]); ctx.lineWidth = 1.2 * k;
+    for (const [x, col] of [[tr, "rgba(233,243,251,0.8)"], [rd, "#ffd166"]]) {
+      if (x.contrast[tNow] < D.duct_min) continue;
+      const y = yOf(x.axis[tNow], h); if (y < y0 || y > y1) continue;
+      ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1 - 14 * k, y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // simulated profile
+    ctx.strokeStyle = "#e9f3fb"; ctx.lineWidth = 1.6 * k; ctx.beginPath();
+    const zEnd = Math.min(bot, D.model_bottom_m), dz = (bot - top) / 300;
+    for (let z = top, first = true; z <= zEnd; z += dz) { const x = xc(cAt(tNow, z)), y = yOf(z, h); first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false; }
+    ctx.stroke();
+    // rebuilt profile = simulated + error
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2 * k; ctx.beginPath();
+    const nZ = RB.z.length;
+    for (let i = 0, first = true; i < nZ; i++) {
+      const z = RB.z[i]; if (z < top || z > bot) continue;
+      const e = RB.lo + (RB.err[tNow * nZ + i] / 255) * (RB.hi - RB.lo);
+      const x = xc(cAt(tNow, z) + e), y = yOf(z, h); first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false;
+    }
+    ctx.stroke();
+    // node readings
+    for (const n of D.nodes) {
+      const z = n.depth_m[tNow]; if (z < top || z > bot) continue;
+      const ref = n.kind === "reference"; ctx.fillStyle = ref ? "#7ee0c3" : "#ffd166";
+      const x = xc(n.c[tNow]), y = yOf(z, h);
+      if (ref) ctx.fillRect(x - 4 * k, y - 4 * k, 8 * k, 8 * k); else { ctx.beginPath(); ctx.arc(x, y, 3.5 * k, 0, 7); ctx.fill(); }
+    }
+    ctx.restore();
+    // labels: the simulated band's top and bottom at the left, the axis depth, or "no duct"
+    ctx.font = `${10 * k}px JetBrains Mono, monospace`; ctx.textAlign = "left";
+    const lab = (txt, y, col, base) => { ctx.fillStyle = col; ctx.textBaseline = base; ctx.fillText(txt, x0 + 4 * k, y); };
+    if (tr.contrast[tNow] < D.duct_min) {
+      ctx.fillStyle = "#8ea0b8"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("no duct", (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = "left";
+    } else {
+      const ya = yOf(tr.axis[tNow], h);
+      if (ya > y0 && ya < y1) lab(`axis ${fmt(tr.axis[tNow])} m`, ya - 2 * k, "#e9f3fb", "bottom");
+      if (bandOn(tr)) {
+        const yt = yOf(tr.top[tNow], h), b = tr.bottom[tNow];
+        if (yt >= y0 + 12 * k && yt < y1) lab(tr.top[tNow] < 5 ? "top: surface" : `top ${fmt(tr.top[tNow])} m`, yt + 2 * k, "#a9bdd3", "top");
+        if (b === null) lab("bottom below the seafloor", y1 - 3 * k, "#a9bdd3", "bottom");
+        else if (yOf(b, h) > y1) lab(`bottom ${fmt(b)} m ↓`, y1 - 3 * k, "#a9bdd3", "bottom");
+        else lab(`bottom ${fmt(b)} m`, yOf(b, h) - 2 * k, "#a9bdd3", "bottom");
+      }
+    }
+    if (zTop > top && yOf(zTop, h) - y0 > 16 * k) {
+      ctx.font = `${10 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#8ea0b8"; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+      ctx.fillText("no reading", x1 - 4 * k, yOf(zTop, h) - 3 * k);
+    }
+    // speed axis
+    ctx.font = `${11 * k}px JetBrains Mono, monospace`; ctx.fillStyle = "#8ea0b8"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const span = hi - lo, st = span > 40 ? 20 : span > 16 ? 10 : span > 6 ? 5 : 2;
+    for (let c = Math.ceil(lo / st) * st; c <= hi; c += st) {
+      const x = xc(c); if (x < x1 - 14 * k) ctx.fillText(`${c}`, x, y1 + 7 * k);
+      ctx.strokeStyle = "rgba(142,160,184,0.18)"; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    }
+    depthAxis(ctx, w, h, x0);
+    highlight(ctx, w, h, "profile");
+  }
+
+  function updateFigs() {
+    const t = Math.floor(state.t), tr = D.duct_true, rd = D.duct_read;
+    const shallow = D.duct === "shallow";
+    const on = (x) => x.contrast[t] >= D.duct_min;
+    // the trapped band: top-bottom (thickness); open at the top when it starts at the top node
+    const band = (x, read) => {
+      if (!on(x) || !x.top || x.top[t] === null) return "no duct";
+      const open = read && x.top[t] <= D.nodes[0].nominal_m + 5, b = x.bottom[t];
+      const tt = open ? `above ${fmt(x.top[t])} m` : x.top[t] < 5 ? "surface" : `${fmt(x.top[t])} m`;
+      if (b === null) return `${tt} to below the seafloor`;
+      return open ? `${tt} to ${fmt(b)} m (over ${fmt(b - x.top[t])} m)` : `${tt} to ${fmt(b)} m (${fmt(b - x.top[t])} m)`;
+    };
+    const rows = [
+      ["Duct strength, simulated", on(tr) ? `${tr.contrast[t].toFixed(1)} m/s` : "no duct", ""],
+      [shallow ? "Read from 45 m down" : "Read by the strand", on(rd) ? `${rd.contrast[t].toFixed(1)} m/s` : "no duct", "y"],
+      ["Duct axis, simulated", on(tr) ? `${fmt(tr.axis[t])} m` : "–", ""],
+      ["Read by the strand", on(rd) ? `${fmt(rd.axis[t])} m` : "–", "y"],
+      ["Sound trapped, simulated", band(tr, false), ""],
+      ["Read by the strand", band(rd, true), "y"],
+      [`Profile error, 40–${fmt(D.rebuilt.depth_m[D.rebuilt.depth_m.length - 1])} m`, `${D.rebuilt.rms[t].toFixed(2)} m/s`, "y"],
+    ];
+    $("figs").replaceChildren(...rows.flatMap(([a, b, c]) => {
+      const s = document.createElement("span"), v = document.createElement("b");
+      s.textContent = a; v.textContent = b; if (c) v.className = c;
+      return [s, v];
+    }));
+  }
+
+  function drawBar() {
+    fit(bar); const w = bar.width, h = bar.height, lut = LUT[state.field];
+    const img = bctx.createImageData(w, 1);
+    for (let x = 0; x < w; x++) { const c = lut[Math.round((x / (w - 1)) * 255)]; img.data.set([c[0], c[1], c[2], 255], x * 4); }
+    for (let y = 0; y < h; y++) bctx.putImageData(img, 0, y);
+    const [lo, hi] = range(state.field), n = 5;
+    $("barTicks").replaceChildren(...Array.from({ length: n }, (_, i) => {
+      const s = document.createElement("span"); s.textContent = (lo + (i / (n - 1)) * (hi - lo)).toFixed(state.field === "T" ? 1 : 0); return s;
+    }));
+    $("barTitle").textContent = state.field === "T" ? "Temperature, °C" : "Sound speed, m/s";
+    $("keyLine").textContent = state.field === "T" ? `Lines of equal temperature (${D.isotherms.join(", ")} °C)` : "Dotted: slowest sound, the duct axis";
+    $("oceanTitle").textContent = state.field === "T" ? "Temperature over time" : "Sound speed over time";
+  }
+
+  function updateClock() {
+    const mins = Math.floor(state.t) * D.step_min, d = Math.floor(mins / 1440), hh = Math.floor((mins % 1440) / 60), mm = mins % 60;
+    $("clock").innerHTML = `Day ${d}<small></small>`;
+    $("clock").querySelector("small").textContent = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} · ${D.step_min}-min steps`;
+    $("scrub").value = Math.floor(state.t);
+  }
+
+  function setSeg(id, v) { for (const b of $(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === String(v))); }
+  function apply(patch) {
+    Object.assign(state, patch);
+    setSeg("field", state.field); setSeg("view", state.view); setSeg("speed", state.speed);
+    setSeg("loc", state.loc); setSeg("pt", state.pt); setSeg("sea", state.sea);
+    $("play").textContent = state.playing ? "Pause" : "Play";
+    if (D) { drawBar(); render(); }
+  }
+
+  function render() { fit(strand); fit(ocean); fit(prof); drawOcean(); drawStrand(); drawProfile(); updateClock(); updateFigs(); }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (state.playing && D) { state.t += dt * state.speed * (NT / 60); if (state.t >= NT - 1) state.t = 0; }
+    if (D) render();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- location and period ----------
+  function segButtons(id, items) {
+    $(id).replaceChildren(...items.map((it) => {
+      const b = document.createElement("button"); b.type = "button"; b.dataset.v = it.id; b.textContent = it.label;
+      if (it.sub) { const sm = document.createElement("small"); sm.textContent = it.sub; b.append(sm); }
+      b.setAttribute("aria-pressed", "false");
+      if (it.missing !== undefined) { b.disabled = true; b.title = it.missing; }
+      return b;
+    }));
+  }
+
+  function describe() {
+    const deep = D.nodes.filter((n) => n.kind !== "reference");
+    const fast = deep.filter((n) => n.every_min === deep[0].every_min), slow = deep.filter((n) => n.every_min !== deep[0].every_min);
+    const list = (ns) => ns.map((n) => n.nominal_m).join(", ");
+    $("when").textContent = `· ${D.name} · 20 days in ${D.month}`;
+    $("site").textContent = `${D.region} · ${D.where}`;
+    $("keyNodes").textContent = slow.length
+      ? `Star-Oddi CTD node: ${list(fast)} m every ${fast[0].every_min} min, ${list(slow)} m every ${slow[0].every_min} min`
+      : `Star-Oddi CTD node: ${list(deep)} m, each every ${deep[0].every_min} min`;
+    $("keyKeel").hidden = !D.keel_m;
+    $("keelTxt").textContent = D.keel_m ? `Ice keels recorded near the point reach ${D.keel_m} m; float at about ${D.float_m} m` : "";
+    $("fine").textContent = `${D.period_label === "Today" ? "Today's ocean" : D.period_label}: ${D.source} Twenty simulated days in July; the strand's readings include sensor errors at the bench-tested specification.`;
+    $("deepBtn").textContent = `0–${fmt(Math.ceil(D.water_depth_m / 100) * 100)} m`;
+  }
+
+  // the run for (location, point, season, period); missing choices fall back to the point's first
+  async function load(locId, ptId, seaId, perId, keepTime) {
+    const L = LOCS.find((l) => l.id === locId), P = L.points.find((p) => p.id === ptId) || L.points[0];
+    const seasons = P.seasons.filter((x) => !x.missing);
+    const S = seasons.find((x) => x.id === seaId) || seasons.find((x) => x.id === "summer") || seasons[0];
+    const R = P.runs.find((r) => r.season === S.id && r.period === perId) || P.runs.find((r) => r.season === S.id);
+    const t = state.t, samePoint = D && D.point === P.id;
+    if (!cache.has(R.file)) {
+      $("loadMsg").textContent = `Loading ${P.name}, ${S.label.toLowerCase()}…`; $("loadMsg").hidden = false;
+      const r = await fetch(R.file);
+      if (!r.ok) throw new Error(r.status);
+      const reader = r.body.getReader(), parts = []; let got = 0;
+      for (;;) {
+        const { done, value: v } = await reader.read(); if (done) break;
+        parts.push(v); got += v.length; $("loadMsg").textContent = `Loading ${P.name}, ${S.label.toLowerCase()}… ${(got / 1e6).toFixed(1)} MB`;
+      }
+      const all = new Uint8Array(got); let o = 0; for (const q of parts) { all.set(q, o); o += q.length; }
+      cache.set(R.file, JSON.parse(new TextDecoder().decode(all)));
+      if (cache.size > 4) cache.delete(cache.keys().next().value);      // keep memory modest
+    }
+    $("loadMsg").hidden = true;
+    D = cache.get(R.file); NT = D.n_t; NZ = D.depth_m.length; depths = Float32Array.from(D.depth_m);
+    fieldData = { T: decode(D.T), c: decode(D.c) }; ocBuf = {};
+    $("scrub").max = NT - 1;
+    $("view").querySelector('[data-v="full"]').textContent = `0–${fmt(D.full_m || 1000)} m`;
+    Object.assign(state, { loc: L.id, pt: P.id, sea: S.id, per: R.period });
+    segButtons("pt", L.points.map((p) => ({ id: p.id, label: p.name }))); $("ptGroup").hidden = L.points.length < 2;
+    segButtons("sea", P.seasons);
+    const miss = P.seasons.filter((x) => x.missing);
+    $("missing").hidden = !miss.length; $("missing").textContent = miss.map((x) => x.missing).join(" ");
+    precompute(); describe();
+    apply({ t: samePoint && keepTime ? Math.min(t, NT - 1) : 0 });
+  }
+
+  // ---------- input ----------
+  $("play").onclick = () => apply({ playing: !state.playing });
+  $("scrub").oninput = (e) => apply({ t: +e.target.value });
+  for (const id of ["speed", "field", "view"]) $(id).onclick = (e) => {
+    const v = e.target.closest("button")?.dataset.v; if (!v) return;
+    apply({ [id]: id === "speed" ? +v : v, hi: null });
+  };
+  const pick = (id, fn) => { $(id).onclick = (e) => { const b = e.target.closest("button"); if (b && !b.disabled) fn(b.dataset.v); }; };
+  pick("loc", (v) => { if (v !== state.loc) load(v, null, state.sea, state.per).catch(fail); });
+  pick("pt", (v) => { if (v !== state.pt) load(state.loc, v, state.sea, state.per).catch(fail); });
+  pick("sea", (v) => { if (v !== state.sea) load(state.loc, state.pt, v, state.per, true).catch(fail); });
+
+  ocean.addEventListener("pointermove", (e) => {
+    if (!D) return;
+    const r = ocean.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const iw = r.width - PAD.l - PAD.r, ih = r.height - PAD.t - PAD.b;
+    const fx = (x - PAD.l) / iw, fy = (y - PAD.t) / ih, ro = $("readout");
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) { ro.hidden = true; return; }
+    const t = Math.round(fx * (NT - 1)), [top, bot] = views()[state.view], z = top + fy * (bot - top);
+    const day = ((t * D.step_min) / 1440).toFixed(2);
+    if (z > D.water_depth_m) ro.textContent = `day ${day} · ${fmt(z)} m · seafloor`;
+    else if (z > D.model_bottom_m + 1) ro.textContent = `day ${day} · ${fmt(z)} m · below the modelled depth`;
+    else {
+      const v = value(state.field, fieldData[state.field][t * NZ + depthIndex(z)]);
+      ro.textContent = `day ${day} · ${fmt(z)} m · ${state.field === "T" ? v.toFixed(2) + " °C" : v.toFixed(1) + " m/s"}`;
+    }
+    ro.hidden = false;
+    ro.style.left = `${Math.min(x + 12, r.width - ro.offsetWidth - 6)}px`; ro.style.top = `${y + 34}px`;
+  });
+  ocean.addEventListener("pointerleave", () => { $("readout").hidden = true; });
+  ocean.addEventListener("click", (e) => {
+    const r = ocean.getBoundingClientRect(), fx = (e.clientX - r.left - PAD.l) / (r.width - PAD.l - PAD.r);
+    if (fx >= 0 && fx <= 1) apply({ t: fx * (NT - 1) });
+  });
+  addEventListener("resize", () => { ocBuf = {}; if (D) { drawBar(); render(); } });
+
+  // ---------- start ----------
+  const msg = document.createElement("div"); msg.className = "loading"; msg.id = "loadMsg"; msg.textContent = "Loading the simulated ocean…";
+  ocean.parentElement.appendChild(msg);
+  const fail = (err) => { msg.hidden = false; msg.textContent = `Couldn't load the simulation data (${err.message}). Reload the page to try again.`; };
+  fetch("locations.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(async (locs) => {
+    LOCS = locs;
+    segButtons("loc", LOCS.map((l) => ({ id: l.id, label: l.name, sub: l.sub })));
+    const h = location.hash.slice(1);
+    const start = LOCS.find((l) => l.id === h || l.points.some((p) => p.id === h)) || LOCS[0];
+    await load(start.id, start.points.some((p) => p.id === h) ? h : null, "summer", null);
+    state.t = ((24 * 60) / D.step_min) * 0.5;
+    apply({ playing: !reduceMotion });
+    requestAnimationFrame(frame);
+  }).catch(fail);
+  addEventListener("hashchange", () => {
+    const h = location.hash.slice(1), l = LOCS.find((x) => x.id === h || x.points.some((p) => p.id === h));
+    if (l) load(l.id, l.points.some((p) => p.id === h) ? h : null, state.sea, state.per).catch(fail);
+  });
+}
+</script>
+</body>
+</html>
